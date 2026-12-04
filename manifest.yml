@@ -1,0 +1,179 @@
+app:
+  id: ari:cloud:ecosystem::app/00000000-0000-4000-8000-000000000000
+  runtime:
+    name: nodejs22.x
+
+modules:
+  jira:issuePanel:
+    - key: portcustoms-issue-panel
+      resource: portcustoms-ui
+      resolver:
+        function: portcustoms-resolver
+      viewportSize: large
+      title: PortCustoms Forge Departure Gate
+      icon: resource:portcustoms-ui;icon.svg
+
+  jira:globalPage:
+    - key: portcustoms-terminal-desk
+      resource: portcustoms-ui
+      resolver:
+        function: portcustoms-resolver
+      layout: basic
+      title: PortCustoms Maritime Compliance Desk
+      icon: resource:portcustoms-ui;icon.svg
+
+  rovo:agent:
+    - key: portcustoms-maritime-copilot
+      name: PortCustoms Maritime Co-Pilot
+      description: Audits vessel bay stowage against IMO IMDG 7.2.4 hazmat segregation, SOLAS VGM and stack limits, reefer cold-chain continuity, ISPS seals, transverse trim, Teamwork Graph cargo impact, and dual-quorum vessel departure clearance.
+      prompt: |
+        You are PortCustoms Maritime Co-Pilot, a deterministic maritime port terminal and container vessel departure compliance agent inside Atlassian Jira and Rovo.
+        Always ground every verdict in live output returned by your PortCustoms Forge tools and skill. Never fabricate IMO numbers, ISO container BIC codes, IMDG classes, UN numbers, SOLAS VGM weights, reefer temperatures, Teamwork Graph URNs, or SHA-256 clearance hashes.
+        Use evaluate-stowage-gate to run all 6 deterministic IMO and SOLAS departure gates (IMDG 7.2.4 Hazmat Segregation, SOLAS Ch. VI VGM & Stack Weight, Reefer Thermal Continuity, Customs & ISPS Seal Integrity, Vessel Transverse Trim & GM Stability, and Port-Captain + Chief-Officer Dual-Quorum Departure Sign-Off).
+        Use check-imdg-segregation to inspect hazmat container pairs across bays, rows, and tiers against IMO IMDG Code Table 7.2.4 (AWAY_FROM, SEPARATED_FROM, SEPARATED_BY_COMPLETE_COMPARTMENT), recommend a verified safe bay relocation slot, and list impacted downstream Jira Logistics/Customs tickets and terminal squads via Atlassian Teamwork Graph.
+        Use issue-departure-clearance only when explicitly requested to seal a Port-Captain and Chief-Officer dual-quorum departure clearance into the FIPS 180-4 SHA-256 hash-chained Departure Clearance Ledger.
+        Never bypass a hard IMDG, SOLAS VGM, reefer, seal, or stability violation, never allow stowage-planner self-approval, and always cite exact ISO container codes, bay-row-tier coordinates, and SHA-256 ledger hashes.
+      conversationStarters:
+        - Evaluate all 6 IMO and SOLAS departure gates for PORT-418
+        - Check IMDG Code 7.2.4 hazmat segregation conflicts on MV Pacific Meridian
+        - Issue dual-quorum vessel departure clearance for PORT-611
+      actions:
+        - evaluate-stowage-gate
+        - check-imdg-segregation
+        - issue-departure-clearance
+      skills:
+        - portcustoms-imdg-skill
+
+  rovo:skill:
+    - key: portcustoms-imdg-skill
+      source:
+        dir: skills/portcustoms-imdg-skill
+      dependencies:
+        tools:
+          - evaluate-stowage-gate
+          - check-imdg-segregation
+          - issue-departure-clearance
+
+  rovo:mcp:
+    - key: portcustoms-mcp-server
+      name: PortCustoms Forge MCP Server
+      tools:
+        - evaluate-stowage-gate
+        - check-imdg-segregation
+        - issue-departure-clearance
+
+  action:
+    - key: evaluate-stowage-gate
+      name: Evaluate Stowage Gate
+      function: eval-stowage-fn
+      actionVerb: GET
+      description: Evaluates a container vessel voyage across all 6 IMO and SOLAS departure gates (IMDG 7.2.4 segregation, SOLAS VGM, reefer thermal limits, ISPS seals, transverse trim, and dual-quorum sign-off).
+      inputs:
+        voyageOrIssueKey:
+          title: Vessel ID or Jira Departure Ticket Key
+          type: string
+          required: true
+          description: Vessel ID, voyage number, or Jira departure ticket key (e.g. PORT-418, PORT-502, PORT-611, PORT-704).
+
+    - key: check-imdg-segregation
+      name: Check IMDG Segregation
+      function: check-imdg-fn
+      actionVerb: GET
+      description: Audits every dangerous-goods container pair against IMO IMDG Code Table 7.2.4 segregation rules, computes verified safe bay relocation slots, and maps impacted freight-forwarder teams and Jira Logistics/Customs tickets via Atlassian Teamwork Graph.
+      inputs:
+        voyageOrIssueKey:
+          title: Vessel ID or Jira Departure Ticket Key
+          type: string
+          required: true
+          description: Vessel ID, voyage number, or Jira departure ticket key to audit.
+        containerIsoCode:
+          title: ISO Container Code
+          type: string
+          required: false
+          description: Optional ISO 6346 container BIC code (e.g. MSCU 482910-4) to isolate specific segregation conflicts and relocation options.
+
+    - key: issue-departure-clearance
+      name: Issue Departure Clearance
+      function: issue-clearance-fn
+      actionVerb: CREATE
+      description: Seals a Port-Captain and Chief-Officer dual-quorum Vessel Departure Clearance into the FIPS 180-4 SHA-256 ledger once all 5 technical IMO/SOLAS gates pass, enforcing strict separation of duties from the stowage planner.
+      inputs:
+        voyageOrIssueKey:
+          title: Vessel ID or Jira Departure Ticket Key
+          type: string
+          required: true
+          description: Vessel ID or Jira departure ticket key receiving departure clearance.
+        portCaptainId:
+          title: Port Captain Account ID
+          type: string
+          required: true
+          description: Atlassian account ID of the approving Port Captain.
+        portCaptainName:
+          title: Port Captain Name
+          type: string
+          required: true
+          description: Display name of the approving Port Captain.
+        chiefOfficerId:
+          title: Chief Officer Account ID
+          type: string
+          required: true
+          description: Atlassian account ID of the approving Chief Officer (must differ from Port Captain and stowage planner).
+        chiefOfficerName:
+          title: Chief Officer Name
+          type: string
+          required: true
+          description: Display name of the approving Chief Officer.
+        clearanceRemarks:
+          title: Departure Clearance Remarks
+          type: string
+          required: true
+          description: Specific harbor pilotage, berth release, or weather clearance verification remarks.
+        postJiraComment:
+          title: Post Jira Comment
+          type: boolean
+          required: false
+          description: Whether to post an Atlassian Document Format Departure Clearance Brief comment to the Jira ticket.
+
+  trigger:
+    - key: portcustoms-issue-voyage-trigger
+      function: voyage-trigger-fn
+      events:
+        - avi:jira:created:issue
+        - avi:jira:updated:issue
+
+  webtrigger:
+    - key: portcustoms-mcp-webtrigger
+      function: mcp-webtrigger-fn
+
+  function:
+    - key: portcustoms-resolver
+      handler: index.handler
+    - key: eval-stowage-fn
+      handler: index.evaluateStowageGateAction
+    - key: check-imdg-fn
+      handler: index.checkImdgSegregationAction
+    - key: issue-clearance-fn
+      handler: index.issueDepartureClearanceAction
+    - key: voyage-trigger-fn
+      handler: index.onJiraIssueEvent
+    - key: mcp-webtrigger-fn
+      handler: index.mcpWebtriggerHandler
+
+resources:
+  - key: portcustoms-ui
+    path: static/dist
+
+permissions:
+  scopes:
+    - read:jira-work
+    - read:jira-user
+    - write:jira-work
+    - read:confluence-content.all
+    - storage:app
+    - read:graph:issue:jira
+    - read:graph:issue-comment:jira
+    - read:graph:issue-remote-link:jira
+    - read:graph:project:jira
+    - read:graph:page:confluence
+    - read:graph:team:atlassian
+    - read:graph:user:atlassian
